@@ -49,7 +49,25 @@ async function connectToWhatsApp() {
     });
 }
 
-// 1. Rota de Status e QR Code
+// ----------------------------------------------------
+// ROTAS DA APLICAÇÃO
+// ----------------------------------------------------
+
+// 1. Rota Principal (Para evitar erro "Not Found")
+app.get('/', (req, res) => {
+    res.json({
+        status: 'Online',
+        message: 'Servidor Bot WhatsApp Baileys rodando perfeitamente!',
+        connected: isConnected,
+        endpoints: {
+            status: '/status',
+            ping: '/ping',
+            sendMessage: '/send-message (POST)'
+        }
+    });
+});
+
+// 2. Rota de Status e QR Code
 app.get('/status', (req, res) => {
     res.json({
         connected: isConnected,
@@ -57,12 +75,12 @@ app.get('/status', (req, res) => {
     });
 });
 
-// 2. Rota de Healthcheck (para o UptimeRobot)
+// 3. Rota de Healthcheck (para manter o Render ativo via UptimeRobot)
 app.get('/ping', (req, res) => {
     res.send('pong');
 });
 
-// 3. Rota de Envio de Mensagem (Texto ou Imagem)
+// 4. Rota para Enviar Mensagem (Texto ou Imagem)
 app.post('/send-message', async (req, res) => {
     const { number, message, imageUrl, isGroup } = req.body;
 
@@ -71,18 +89,21 @@ app.post('/send-message', async (req, res) => {
     }
 
     if (!number) {
-        return res.status(400).json({ error: 'Número/ID é obrigatório.' });
+        return res.status(400).json({ error: 'Número/ID do grupo é obrigatório.' });
     }
 
     try {
+        // Trata o JID: @g.us para grupos, @s.whatsapp.net para contatos individuais
         const jid = isGroup ? `${number}@g.us` : `${number.replace(/[^0-9]/g, '')}@s.whatsapp.net`;
 
         if (imageUrl) {
+            // Envio de imagem com legenda
             await sock.sendMessage(jid, {
                 image: { url: imageUrl },
                 caption: message || ''
             });
         } else {
+            // Envio apenas de texto
             await sock.sendMessage(jid, { text: message });
         }
 
@@ -93,6 +114,7 @@ app.post('/send-message', async (req, res) => {
     }
 });
 
+// Inicializa a conexão
 connectToWhatsApp();
 
 const PORT = process.env.PORT || 3000;

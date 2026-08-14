@@ -49,25 +49,65 @@ async function connectToWhatsApp() {
     });
 }
 
-// ----------------------------------------------------
-// ROTAS DA APLICAÇÃO
-// ----------------------------------------------------
-
-// 1. Rota Principal (Para evitar erro "Not Found")
+// 1. Painel Visual HTML com QR Code em tempo real
 app.get('/', (req, res) => {
-    res.json({
-        status: 'Online',
-        message: 'Servidor Bot WhatsApp Baileys rodando perfeitamente!',
-        connected: isConnected,
-        endpoints: {
-            status: '/status',
-            ping: '/ping',
-            sendMessage: '/send-message (POST)'
-        }
-    });
+    res.send(`
+        <!DOCTYPE html>
+        <html lang="pt-BR">
+        <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <title>Conectar WhatsApp Bot</title>
+            <style>
+                body { font-family: Arial, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background-color: #f0f2f5; }
+                .card { background: white; padding: 2rem; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); text-align: center; max-width: 350px; width: 100%; }
+                #qr-container { margin: 20px 0; min-height: 250px; display: flex; align-items: center; justify-content: center; }
+                img { width: 250px; height: 250px; border-radius: 8px; border: 1px solid #ddd; }
+                .status { font-size: 1.1rem; font-weight: bold; margin-bottom: 10px; }
+                .connected { color: #2e7d32; }
+                .disconnected { color: #d32f2f; }
+            </style>
+        </head>
+        <body>
+            <div class="card">
+                <h2>Bot WhatsApp</h2>
+                <div id="status" class="status disconnected">Verificando...</div>
+                <div id="qr-container">Aguardando QR Code...</div>
+            </div>
+
+            <script>
+                async function checkStatus() {
+                    try {
+                        const res = await fetch('/status');
+                        const data = await res.json();
+                        const statusEl = document.getElementById('status');
+                        const qrContainer = document.getElementById('qr-container');
+
+                        if (data.connected) {
+                            statusEl.innerText = "✅ Conectado com Sucesso!";
+                            statusEl.className = "status connected";
+                            qrContainer.innerHTML = "<p>O WhatsApp já está pronto para envio de mensagens.</p>";
+                        } else if (data.qrCode) {
+                            statusEl.innerText = "📱 Escaneie o QR Code";
+                            statusEl.className = "status disconnected";
+                            qrContainer.innerHTML = '<img src="' + data.qrCode + '" alt="QR Code" />';
+                        } else {
+                            statusEl.innerText = "Gerando novo QR Code...";
+                        }
+                    } catch (err) {
+                        console.error(err);
+                    }
+                }
+
+                checkStatus();
+                setInterval(checkStatus, 3000); // Atualiza automaticamente a cada 3 segundos
+            </script>
+        </body>
+        </html>
+    `);
 });
 
-// 2. Rota de Status e QR Code
+// 2. Rota de Status JSON (para chamadas de API)
 app.get('/status', (req, res) => {
     res.json({
         connected: isConnected,
@@ -75,12 +115,12 @@ app.get('/status', (req, res) => {
     });
 });
 
-// 3. Rota de Healthcheck (para manter o Render ativo via UptimeRobot)
+// 3. Rota de Ping
 app.get('/ping', (req, res) => {
     res.send('pong');
 });
 
-// 4. Rota para Enviar Mensagem (Texto ou Imagem)
+// 4. Rota para Enviar Mensagem
 app.post('/send-message', async (req, res) => {
     const { number, message, imageUrl, isGroup } = req.body;
 
@@ -93,17 +133,14 @@ app.post('/send-message', async (req, res) => {
     }
 
     try {
-        // Trata o JID: @g.us para grupos, @s.whatsapp.net para contatos individuais
         const jid = isGroup ? `${number}@g.us` : `${number.replace(/[^0-9]/g, '')}@s.whatsapp.net`;
 
         if (imageUrl) {
-            // Envio de imagem com legenda
             await sock.sendMessage(jid, {
                 image: { url: imageUrl },
                 caption: message || ''
             });
         } else {
-            // Envio apenas de texto
             await sock.sendMessage(jid, { text: message });
         }
 
@@ -114,7 +151,6 @@ app.post('/send-message', async (req, res) => {
     }
 });
 
-// Inicializa a conexão
 connectToWhatsApp();
 
 const PORT = process.env.PORT || 3000;

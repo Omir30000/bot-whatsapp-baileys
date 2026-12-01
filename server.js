@@ -1,7 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import QRCode from 'qrcode';
-import makeWASocket, { useMultiFileAuthState, DisconnectReason } from '@whiskeysockets/baileys';
+import makeWASocket, { useMultiFileAuthState, DisconnectReason, fetchLatestWaWebVersion } from '@whiskeysockets/baileys';
 
 const app = express();
 app.use(express.json());
@@ -13,10 +13,13 @@ let isConnected = false;
 
 async function connectToWhatsApp() {
     const { state, saveCreds } = await useMultiFileAuthState('auth_info');
+    const { version } = await fetchLatestWaWebVersion().catch(() => ({ version: undefined }));
 
     sock = makeWASocket({
         auth: state,
-        printQRInTerminal: false
+        version,
+        printQRInTerminal: false,
+        browser: ['Windows', 'Chrome', '10.0']
     });
 
     sock.ev.on('creds.update', saveCreds);

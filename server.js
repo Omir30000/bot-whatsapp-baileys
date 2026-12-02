@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import QRCode from 'qrcode';
 import makeWASocket, { useMultiFileAuthState, DisconnectReason, fetchLatestWaWebVersion } from '@whiskeysockets/baileys';
+import { useMySQLAuthState } from './dbAuthState.js';
 
 const app = express();
 app.use(express.json());
@@ -12,7 +13,11 @@ let currentQrBase64 = null;
 let isConnected = false;
 
 async function connectToWhatsApp() {
-    const { state, saveCreds } = await useMultiFileAuthState('auth_info');
+    const useDb = process.env.MYSQL_HOST && process.env.MYSQL_USER && process.env.MYSQL_DATABASE;
+    const { state, saveCreds } = useDb
+        ? await useMySQLAuthState(process.env.WA_SESSION || 'default')
+        : await useMultiFileAuthState('auth_info');
+    console.log(useDb ? 'Usando auth no MySQL' : 'Usando auth em arquivo local');
     const { version } = await fetchLatestWaWebVersion().catch(() => ({ version: undefined }));
 
     sock = makeWASocket({

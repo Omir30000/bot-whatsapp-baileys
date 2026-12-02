@@ -12,6 +12,9 @@ let sock;
 let currentQrBase64 = null;
 let isConnected = false;
 let reconnecting = false;
+let lastStatusCode = null;
+let lastError = null;
+let lastConnectionUpdate = null;
 
 async function connectToWhatsApp() {
     const useDb = process.env.MYSQL_HOST && process.env.MYSQL_USER && process.env.MYSQL_DATABASE;
@@ -36,25 +39,36 @@ async function connectToWhatsApp() {
 
     sock.ev.on('connection.update', async (update) => {
         const { connection, lastDisconnect, qr } = update;
+        lastConnectionUpdate = new Date().toISOString();
 
         if (qr) {
             currentQrBase64 = await QRCode.toDataURL(qr);
             isConnected = false;
+            lastStatusCode = 'qr';
+            lastError = null;
             console.log('Novo QR Code gerado.');
         }
 
         if (connection === 'open') {
-            console.log('✅ WhatsApp Conectado com sucesso!');
+            console.log('WhatsApp conectado com sucesso!');
             isConnected = true;
             currentQrBase64 = null;
+            lastStatusCode = 200;
+            lastError = null;
         }
 
         if (connection === 'close') {
             isConnected = false;
-            currentQrBase64 = null;
             const statusCode = lastDisconnect?.error?.output?.statusCode;
+            const reason = lastDisconnect?.error?.message || String(lastDisconnect?.error || '');
+            lastStatusCode = statusCode ?? 'close';
+            lastError = reason;
             const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
-            console.log('Conexão fechada.', { statusCode, shouldReconnect });
+            console.log('Conexão fechada.', { statusCode, reason, shouldReconnect });
+            // Mantém QR antigo visível apenas se não for logout; em logout limpa para forçar novo pareamento
+            if (statusCode === DisconnectReason.loggedOut) {
+                currentQrBase64 = null;
+            }
             if (shouldReconnect && !reconnecting) {
                 reconnecting = true;
                 setTimeout(() => {
@@ -62,6 +76,7 @@ async function connectToWhatsApp() {
                     connectToWhatsApp().catch((err) => console.error('Erro ao reconectar:', err));
                 }, 3000);
             } else if (!shouldReconnect) {
+                currentQrBase64 = null;
                 console.log('Sessão encerrada/deslogada. Escaneie um novo QR.');
             }
         }
@@ -112,6 +127,9 @@ app.get('/', (req, res) => {
                             qrContainer.innerHTML = '<img src="' + data.qrCode + '" alt="QR Code" />';
                         } else {
                             statusEl.innerText = "Gerando novo QR Code...";
+                            if (data.lastStatusCode || data.lastError) {
+                                qrContainer.innerHTML = "<p>Status: " + (data.lastStatusCode || '-') + "<br><small>" + (data.lastError || '') + "</small></p>";
+                            }
                         }
                     } catch (err) {
                         console.error(err);
@@ -130,7 +148,10 @@ app.get('/', (req, res) => {
 app.get('/status', (req, res) => {
     res.json({
         connected: isConnected,
-        qrCode: currentQrBase64
+        qrCode: currentQrBase64,
+        lastStatusCode,
+        lastError,
+        lastConnectionUpdate
     });
 });
 

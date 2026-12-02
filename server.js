@@ -11,6 +11,7 @@ app.use(cors());
 let sock;
 let currentQrBase64 = null;
 let isConnected = false;
+let reconnecting = false;
 
 async function connectToWhatsApp() {
     const useDb = process.env.MYSQL_HOST && process.env.MYSQL_USER && process.env.MYSQL_DATABASE;
@@ -20,11 +21,15 @@ async function connectToWhatsApp() {
     console.log(useDb ? 'Usando auth no MySQL' : 'Usando auth em arquivo local');
     const { version } = await fetchLatestWaWebVersion().catch(() => ({ version: undefined }));
 
+    if (sock) {
+        try { sock.ev.removeAllListeners(); sock.end(undefined); } catch {}
+    }
+
     sock = makeWASocket({
         auth: state,
         version,
         printQRInTerminal: false,
-        browser: ['Windows', 'Chrome', '10.0']
+        browser: ['Ubuntu', 'Chrome', '22.04.4']
     });
 
     sock.ev.on('creds.update', saveCreds);
@@ -46,12 +51,18 @@ async function connectToWhatsApp() {
 
         if (connection === 'close') {
             isConnected = false;
-            const shouldReconnect = (lastDisconnect?.error)?.output?.statusCode !== DisconnectReason.loggedOut;
-            console.log('Conexão fechada. Reconectando?', shouldReconnect);
-            if (shouldReconnect) {
-                connectToWhatsApp();
-            } else {
-                console.log('Sessão encerrada.');
+            currentQrBase64 = null;
+            const statusCode = lastDisconnect?.error?.output?.statusCode;
+            const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+            console.log('Conexão fechada.', { statusCode, shouldReconnect });
+            if (shouldReconnect && !reconnecting) {
+                reconnecting = true;
+                setTimeout(() => {
+                    reconnecting = false;
+                    connectToWhatsApp().catch((err) => console.error('Erro ao reconectar:', err));
+                }, 3000);
+            } else if (!shouldReconnect) {
+                console.log('Sessão encerrada/deslogada. Escaneie um novo QR.');
             }
         }
     });
